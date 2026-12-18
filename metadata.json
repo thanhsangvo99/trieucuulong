@@ -1,0 +1,6 @@
+{
+  "name": "Triều Cửu Long — Lịch Thủy Triều ĐBSCL & Miền Nam",
+  "description": "Tra cứu lịch thủy triều, biểu đồ mực nước theo giờ, lịch âm dương, cảnh báo triều cường và bản đồ thủy văn khu vực Đồng bằng sông Cửu Long và Miền Nam Việt Nam.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

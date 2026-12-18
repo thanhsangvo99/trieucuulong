@@ -1,0 +1,159 @@
+{
+  "entities": {
+    "SiteVisit": {
+      "title": "SiteVisit",
+      "description": "A single main-website visit or station view event persisted in Firestore so admin traffic and per-IP device statistics survive code deployments.",
+      "type": "object",
+      "properties": {
+        "visitorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Anonymous browser visitor identifier."
+        },
+        "ipAddress": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Normalized client IPv4/IPv6 address resolved by the server."
+        },
+        "deviceType": {
+          "type": "string",
+          "enum": ["mobile", "desktop", "tablet"],
+          "description": "Classified client device category."
+        },
+        "stationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Hydrographic station identifier."
+        },
+        "stationName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the viewed station."
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Visited main-site pathname (never /admin)."
+        },
+        "referrerHost": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Sanitized referrer hostname or Direct label."
+        },
+        "eventType": {
+          "type": "string",
+          "enum": ["pageview", "station_view"],
+          "description": "Distinguishes initial pageviews from station switches."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp enforced via request.time."
+        }
+      },
+      "required": [
+        "visitorId",
+        "ipAddress",
+        "deviceType",
+        "stationId",
+        "stationName",
+        "path",
+        "referrerHost",
+        "eventType",
+        "createdAt"
+      ]
+    },
+    "AdSettings": {
+      "title": "AdSettings",
+      "description": "Global advertising configuration for the main-page auto-closing popup, fixed under-chart banner slot, and Monetag ad formats (In-Page Push and Vignette Banner).",
+      "type": "object",
+      "properties": {
+        "popupEnabled": {
+          "type": "boolean",
+          "description": "Whether the main-page auto-closing popup ad is enabled."
+        },
+        "popupAutoCloseSeconds": {
+          "type": "number",
+          "description": "Auto-close countdown duration in seconds (1 to 120)."
+        },
+        "popupScriptSnippet": {
+          "type": "string",
+          "maxLength": 16000,
+          "description": "Ad network HTML/script snippet rendered inside the sandboxed popup iframe."
+        },
+        "bannerEnabled": {
+          "type": "boolean",
+          "description": "Whether the fixed banner ad slot below the tide chart is enabled."
+        },
+        "bannerScriptSnippet": {
+          "type": "string",
+          "maxLength": 16000,
+          "description": "Ad network HTML/script snippet rendered inside the sandboxed under-chart banner iframe."
+        },
+        "monetagInPagePushEnabled": {
+          "type": "boolean",
+          "description": "Whether the Monetag In-Page Push ad script (zone 12504782) is enabled on the main site."
+        },
+        "monetagVignetteEnabled": {
+          "type": "boolean",
+          "description": "Whether the Monetag Vignette Banner ad script (zone 12504784) is enabled on the main site."
+        },
+        "monetagPushNotificationsEnabled": {
+          "type": "boolean",
+          "description": "Whether the Monetag Push Notifications ad script and service worker hook (zone 12506644) are enabled on the main site."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp enforced via request.time."
+        }
+      },
+      "required": [
+        "popupEnabled",
+        "popupAutoCloseSeconds",
+        "popupScriptSnippet",
+        "bannerEnabled",
+        "bannerScriptSnippet",
+        "monetagInPagePushEnabled",
+        "monetagVignetteEnabled",
+        "monetagPushNotificationsEnabled",
+        "updatedAt"
+      ]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Trusted RBAC allowlist record granting admin access to a Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "description": "Fixed admin role."
+        }
+      },
+      "required": ["role"]
+    }
+  },
+  "firestore": {
+    "/siteVisits/{visitId}": {
+      "schema": { "$ref": "#/entities/SiteVisit" },
+      "description": "Append-only log of main-website visits and station views, readable only by verified admins."
+    },
+    "/adSettings/{slotId}": {
+      "schema": { "$ref": "#/entities/AdSettings" },
+      "description": "Singleton ad settings document at /adSettings/main readable by the main site and writable only by verified admins."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Trusted admin UID registry used by security rules."
+    }
+  }
+}

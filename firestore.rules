@@ -1,0 +1,168 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Hardened global primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedAdminEmail() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'thanhsang.vo.1999@gmail.com';
+    }
+
+    function isAdmin() {
+      return isVerifiedAdminEmail()
+        || (isSignedIn() && request.auth.token.email_verified == true && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    // Validation Blueprint: SiteVisit (synced with firebase-blueprint.json)
+    function isValidSiteVisit(data) {
+      return data.keys().hasAll([
+          'visitorId',
+          'ipAddress',
+          'deviceType',
+          'stationId',
+          'stationName',
+          'path',
+          'referrerHost',
+          'eventType',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'visitorId',
+          'ipAddress',
+          'deviceType',
+          'stationId',
+          'stationName',
+          'path',
+          'referrerHost',
+          'eventType',
+          'createdAt'
+        ])
+        && data.visitorId is string
+        && data.visitorId.size() >= 1
+        && data.visitorId.size() <= 64
+        && data.visitorId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ipAddress is string
+        && data.ipAddress.size() >= 1
+        && data.ipAddress.size() <= 64
+        && data.deviceType is string
+        && data.deviceType in ['mobile', 'desktop', 'tablet']
+        && data.stationId is string
+        && data.stationId.size() >= 1
+        && data.stationId.size() <= 64
+        && data.stationId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.stationName is string
+        && data.stationName.size() >= 1
+        && data.stationName.size() <= 80
+        && data.path is string
+        && data.path.size() >= 1
+        && data.path.size() <= 120
+        && data.path != '/admin'
+        && data.referrerHost is string
+        && data.referrerHost.size() >= 1
+        && data.referrerHost.size() <= 120
+        && data.eventType is string
+        && data.eventType in ['pageview', 'station_view']
+        && data.createdAt == request.time;
+    }
+
+    // Validation Blueprint: AdSettings (synced with firebase-blueprint.json)
+    function isValidAdSettings(data) {
+      return data.keys().hasAll([
+          'popupEnabled',
+          'popupAutoCloseSeconds',
+          'popupScriptSnippet',
+          'bannerEnabled',
+          'bannerScriptSnippet',
+          'monetagInPagePushEnabled',
+          'monetagVignetteEnabled',
+          'monetagPushNotificationsEnabled',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'popupEnabled',
+          'popupAutoCloseSeconds',
+          'popupScriptSnippet',
+          'bannerEnabled',
+          'bannerScriptSnippet',
+          'monetagInPagePushEnabled',
+          'monetagVignetteEnabled',
+          'monetagPushNotificationsEnabled',
+          'updatedAt'
+        ])
+        && data.popupEnabled is bool
+        && data.popupAutoCloseSeconds is number
+        && data.popupAutoCloseSeconds >= 1
+        && data.popupAutoCloseSeconds <= 120
+        && data.popupScriptSnippet is string
+        && data.popupScriptSnippet.size() <= 16000
+        && data.bannerEnabled is bool
+        && data.bannerScriptSnippet is string
+        && data.bannerScriptSnippet.size() <= 16000
+        && data.monetagInPagePushEnabled is bool
+        && data.monetagVignetteEnabled is bool
+        && data.monetagPushNotificationsEnabled is bool
+        && data.updatedAt == request.time;
+    }
+
+    // Collection: /siteVisits/{visitId}
+    // Append-only public visit logging; PII (ipAddress) read/list/delete strictly restricted to verified admins.
+    match /siteVisits/{visitId} {
+      allow create: if isValidId(visitId) && isValidSiteVisit(incoming());
+      allow get: if isSignedIn() && isValidId(visitId) && isAdmin();
+      allow list: if isSignedIn() && isAdmin();
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(visitId) && isAdmin();
+    }
+
+    // Collection: /adSettings/{slotId}
+    // Singleton config at /adSettings/main readable by main page, writable only by verified admins.
+    match /adSettings/{slotId} {
+      allow get: if isValidId(slotId) && slotId == 'main';
+      allow list: if false;
+      allow create: if isSignedIn() && isValidId(slotId) && slotId == 'main' && isValidAdSettings(incoming()) && isAdmin();
+      allow update: if isSignedIn() && isValidId(slotId) && slotId == 'main' && isValidAdSettings(incoming()) && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'popupEnabled',
+          'popupAutoCloseSeconds',
+          'popupScriptSnippet',
+          'bannerEnabled',
+          'bannerScriptSnippet',
+          'monetagInPagePushEnabled',
+          'monetagVignetteEnabled',
+          'monetagPushNotificationsEnabled',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Collection: /admins/{adminId}
+    // Read-only self-lookup; cannot be self-assigned or enumerated via client SDK.
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && request.auth.uid == adminId;
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+  }
+}
