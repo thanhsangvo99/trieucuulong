@@ -66,6 +66,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToMain }) 
   const [monetagInPagePushEnabled, setMonetagInPagePushEnabled] = useState(true);
   const [monetagVignetteEnabled, setMonetagVignetteEnabled] = useState(true);
   const [monetagPushNotificationsEnabled, setMonetagPushNotificationsEnabled] = useState(true);
+  const [customHeadAdsEnabled, setCustomHeadAdsEnabled] = useState(false);
+  const [customHeadAdsCode, setCustomHeadAdsCode] = useState('');
+  const [customBodyAdsEnabled, setCustomBodyAdsEnabled] = useState(false);
+  const [customBodyAdsCode, setCustomBodyAdsCode] = useState('');
   const [adUpdatedAt, setAdUpdatedAt] = useState<string | null>(null);
   const [adLoading, setAdLoading] = useState(false);
   const [adSaving, setAdSaving] = useState(false);
@@ -289,6 +293,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToMain }) 
             setMonetagVignetteEnabled(cloudAd.monetagVignetteEnabled);
             setMonetagPushNotificationsEnabled(cloudAd.monetagPushNotificationsEnabled);
             setAdUpdatedAt(cloudAd.updatedAtIso);
+            try {
+              const localRes = await fetch('/api/admin/ad-config', {
+                headers: { Authorization: `Bearer ${authToken}` },
+              });
+              if (localRes.ok) {
+                const localData = (await localRes.json()) as AdPopupConfig;
+                setCustomHeadAdsEnabled(Boolean(localData.customHeadAdsEnabled));
+                setCustomHeadAdsCode(
+                  typeof localData.customHeadAdsCode === 'string' ? localData.customHeadAdsCode : ''
+                );
+                setCustomBodyAdsEnabled(Boolean(localData.customBodyAdsEnabled));
+                setCustomBodyAdsCode(
+                  typeof localData.customBodyAdsCode === 'string' ? localData.customBodyAdsCode : ''
+                );
+              }
+            } catch {
+              // Keep existing local state
+            }
             return;
           }
         }
@@ -335,6 +357,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToMain }) 
             ? data.monetagPushNotificationsEnabled
             : true
         );
+        setCustomHeadAdsEnabled(Boolean(data.customHeadAdsEnabled));
+        setCustomHeadAdsCode(
+          typeof data.customHeadAdsCode === 'string' ? data.customHeadAdsCode : ''
+        );
+        setCustomBodyAdsEnabled(Boolean(data.customBodyAdsEnabled));
+        setCustomBodyAdsCode(
+          typeof data.customBodyAdsCode === 'string' ? data.customBodyAdsCode : ''
+        );
         setAdUpdatedAt(data.updatedAtIso || null);
       } catch {
         setAdError('Không thể tải cấu hình quảng cáo lúc này.');
@@ -356,6 +386,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToMain }) 
         monetagInPagePushEnabled: boolean;
         monetagVignetteEnabled: boolean;
         monetagPushNotificationsEnabled: boolean;
+        customHeadAdsEnabled?: boolean;
+        customHeadAdsCode?: string;
+        customBodyAdsEnabled?: boolean;
+        customBodyAdsCode?: string;
       },
       successText: string
     ) => {
@@ -379,6 +413,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToMain }) 
             monetagInPagePushEnabled: next.monetagInPagePushEnabled,
             monetagVignetteEnabled: next.monetagVignetteEnabled,
             monetagPushNotificationsEnabled: next.monetagPushNotificationsEnabled,
+            customHeadAdsEnabled:
+              next.customHeadAdsEnabled !== undefined
+                ? next.customHeadAdsEnabled
+                : customHeadAdsEnabled,
+            customHeadAdsCode:
+              next.customHeadAdsCode !== undefined ? next.customHeadAdsCode : customHeadAdsCode,
+            customBodyAdsEnabled:
+              next.customBodyAdsEnabled !== undefined
+                ? next.customBodyAdsEnabled
+                : customBodyAdsEnabled,
+            customBodyAdsCode:
+              next.customBodyAdsCode !== undefined ? next.customBodyAdsCode : customBodyAdsCode,
           }),
         });
         if (res.status === 401) {
@@ -430,6 +476,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToMain }) 
             ? payload.monetagPushNotificationsEnabled
             : true
         );
+        setCustomHeadAdsEnabled(Boolean(payload.customHeadAdsEnabled));
+        setCustomHeadAdsCode(
+          typeof payload.customHeadAdsCode === 'string' ? payload.customHeadAdsCode : ''
+        );
+        setCustomBodyAdsEnabled(Boolean(payload.customBodyAdsEnabled));
+        setCustomBodyAdsCode(
+          typeof payload.customBodyAdsCode === 'string' ? payload.customBodyAdsCode : ''
+        );
         setAdUpdatedAt(updatedIso);
         setAdMessage(
           isCloudAdmin ? `${successText} (Đã đồng bộ Cloud Firestore)` : successText
@@ -440,7 +494,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToMain }) 
         setAdSaving(false);
       }
     },
-    [token, isCloudAdmin]
+    [token, isCloudAdmin, customHeadAdsEnabled, customHeadAdsCode, customBodyAdsEnabled, customBodyAdsCode]
   );
 
   const handleToggleAdEnabled = () => {
@@ -565,6 +619,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToMain }) 
         monetagInPagePushEnabled,
         monetagVignetteEnabled,
         monetagPushNotificationsEnabled,
+        customHeadAdsEnabled,
+        customHeadAdsCode,
+        customBodyAdsEnabled,
+        customBodyAdsCode,
       },
       'Đã lưu cấu hình quảng cáo thành công.'
     );
@@ -1533,6 +1591,171 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToMain }) 
                   </span>
                 </div>
               </div>
+            </div>
+
+            {/* Slot 6: Custom Global Ads Code (<head> & </body>) */}
+            <div
+              data-testid="admin-custom-ads-card"
+              className="rounded-xl border border-[#BAE6FD] bg-[#F8FBFF] p-4 space-y-4"
+            >
+              <div className="space-y-1">
+                <h3 className="text-xs sm:text-sm font-semibold text-[#0C2340]">
+                  6. Chèn mã quảng cáo tùy chỉnh toàn trang (Monetag mới, MultiTag, Popunder, AdSense...)
+                </h3>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  Dán trực tiếp thẻ <code className="font-mono text-[#0369A1]">&lt;script&gt;</code> hoặc{' '}
+                  <code className="font-mono text-[#0369A1]">&lt;meta&gt;</code> vào đây rồi bấm{' '}
+                  <strong>Lưu cấu hình quảng cáo</strong> — áp dụng ngay lập tức không cần sửa file code hay build lại.
+                  Hệ thống tự động <strong>không chèn vào /admin và /cai-dat</strong> để đảm bảo an toàn trang quản trị.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {/* Custom <head> ads */}
+                <div className="rounded-lg border border-[#DCE4EC] bg-white p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-semibold text-[#0C2340]">
+                        Mã chèn trong thẻ &lt;head&gt;
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        Dùng cho Monetag MultiTag, thẻ xác minh &lt;meta&gt;, AdSense...
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span
+                        className={`text-xs font-semibold ${
+                          customHeadAdsEnabled ? 'text-[#0F766E]' : 'text-slate-500'
+                        }`}
+                      >
+                        {customHeadAdsEnabled ? 'Đang bật' : 'Đang tắt'}
+                      </span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={customHeadAdsEnabled}
+                        data-testid="admin-custom-head-ads-toggle"
+                        disabled={adSaving || adLoading}
+                        onClick={() => {
+                          setCustomHeadAdsEnabled((v) => !v);
+                          setAdMessage(null);
+                          setAdError(null);
+                        }}
+                        className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-[#0369A1] focus:ring-offset-1 disabled:opacity-60 ${
+                          customHeadAdsEnabled ? 'bg-[#0F766E]' : 'bg-slate-300'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                            customHeadAdsEnabled ? 'translate-x-6' : 'translate-x-1'
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+
+                  <textarea
+                    rows={5}
+                    value={customHeadAdsCode}
+                    data-testid="admin-custom-head-ads-input"
+                    onChange={(e) => {
+                      setCustomHeadAdsCode(e.target.value);
+                      if (adMessage) setAdMessage(null);
+                      if (adError) setAdError(null);
+                    }}
+                    placeholder={'Dán mã chèn vào <head>, ví dụ:\n<meta name="monetag" content="...">\n<script src="https://..." async></script>'}
+                    className="w-full px-3 py-2 text-xs font-mono bg-[#FAFBFD] border border-[#DCE4EC] rounded-lg text-[#0F1E2E] placeholder:text-slate-400 focus:outline-none focus:border-[#0369A1] focus:bg-white transition-colors"
+                  />
+                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                    <span>{customHeadAdsCode.length.toLocaleString('vi-VN')} / 32.000 ký tự</span>
+                    {customHeadAdsCode && (
+                      <button
+                        type="button"
+                        onClick={() => setCustomHeadAdsCode('')}
+                        className="text-slate-500 hover:text-[#BE123C] underline"
+                      >
+                        Xóa ô này
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Custom </body> ads */}
+                <div className="rounded-lg border border-[#DCE4EC] bg-white p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-semibold text-[#0C2340]">
+                        Mã chèn trước thẻ &lt;/body&gt;
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        Dùng cho Popunder, quảng cáo nổi, script chạy sau khi tải trang...
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span
+                        className={`text-xs font-semibold ${
+                          customBodyAdsEnabled ? 'text-[#0F766E]' : 'text-slate-500'
+                        }`}
+                      >
+                        {customBodyAdsEnabled ? 'Đang bật' : 'Đang tắt'}
+                      </span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={customBodyAdsEnabled}
+                        data-testid="admin-custom-body-ads-toggle"
+                        disabled={adSaving || adLoading}
+                        onClick={() => {
+                          setCustomBodyAdsEnabled((v) => !v);
+                          setAdMessage(null);
+                          setAdError(null);
+                        }}
+                        className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-[#0369A1] focus:ring-offset-1 disabled:opacity-60 ${
+                          customBodyAdsEnabled ? 'bg-[#0F766E]' : 'bg-slate-300'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                            customBodyAdsEnabled ? 'translate-x-6' : 'translate-x-1'
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+
+                  <textarea
+                    rows={5}
+                    value={customBodyAdsCode}
+                    data-testid="admin-custom-body-ads-input"
+                    onChange={(e) => {
+                      setCustomBodyAdsCode(e.target.value);
+                      if (adMessage) setAdMessage(null);
+                      if (adError) setAdError(null);
+                    }}
+                    placeholder={'Dán mã chèn trước </body>, ví dụ:\n<script>(function(s){...})()</script>'}
+                    className="w-full px-3 py-2 text-xs font-mono bg-[#FAFBFD] border border-[#DCE4EC] rounded-lg text-[#0F1E2E] placeholder:text-slate-400 focus:outline-none focus:border-[#0369A1] focus:bg-white transition-colors"
+                  />
+                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                    <span>{customBodyAdsCode.length.toLocaleString('vi-VN')} / 32.000 ký tự</span>
+                    {customBodyAdsCode && (
+                      <button
+                        type="button"
+                        onClick={() => setCustomBodyAdsCode('')}
+                        className="text-slate-500 hover:text-[#BE123C] underline"
+                      >
+                        Xóa ô này
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {((customHeadAdsEnabled && !customHeadAdsCode.trim()) ||
+                (customBodyAdsEnabled && !customBodyAdsCode.trim())) && (
+                <div className="text-xs text-[#B45309] bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                  Bạn đang bật chèn mã tùy chỉnh nhưng ô mã còn trống — hãy dán đoạn mã quảng cáo rồi bấm <strong>Lưu cấu hình quảng cáo</strong>.
+                </div>
+              )}
             </div>
 
             {adUpdatedAt && (

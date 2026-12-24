@@ -102,9 +102,19 @@ async function resolveEffectiveMonetagFlags(): Promise<{
   inPagePushEnabled: boolean;
   vignetteEnabled: boolean;
   pushNotificationsEnabled: boolean;
+  customHeadAdsEnabled: boolean;
+  customHeadAdsCode: string;
+  customBodyAdsEnabled: boolean;
+  customBodyAdsCode: string;
 }> {
   const localCfg = adConfigStore.getConfig();
   const cloudCfg = await fetchFirestoreMonetagFlags();
+  const customPart = {
+    customHeadAdsEnabled: localCfg.customHeadAdsEnabled,
+    customHeadAdsCode: localCfg.customHeadAdsCode,
+    customBodyAdsEnabled: localCfg.customBodyAdsEnabled,
+    customBodyAdsCode: localCfg.customBodyAdsCode,
+  };
   if (cloudCfg) {
     const localMs = localCfg.updatedAtIso ? Date.parse(localCfg.updatedAtIso) || 0 : 0;
     const cloudMs = cloudCfg.updatedAtIso ? Date.parse(cloudCfg.updatedAtIso) || 0 : 0;
@@ -113,6 +123,7 @@ async function resolveEffectiveMonetagFlags(): Promise<{
         inPagePushEnabled: cloudCfg.monetagInPagePushEnabled,
         vignetteEnabled: cloudCfg.monetagVignetteEnabled,
         pushNotificationsEnabled: cloudCfg.monetagPushNotificationsEnabled,
+        ...customPart,
       };
     }
   }
@@ -120,6 +131,7 @@ async function resolveEffectiveMonetagFlags(): Promise<{
     inPagePushEnabled: localCfg.monetagInPagePushEnabled,
     vignetteEnabled: localCfg.monetagVignetteEnabled,
     pushNotificationsEnabled: localCfg.monetagPushNotificationsEnabled,
+    ...customPart,
   };
 }
 
@@ -514,6 +526,12 @@ async function startServer() {
         typeof body.monetagPushNotificationsEnabled === 'boolean'
           ? body.monetagPushNotificationsEnabled
           : undefined,
+      customHeadAdsEnabled:
+        typeof body.customHeadAdsEnabled === 'boolean' ? body.customHeadAdsEnabled : undefined,
+      customHeadAdsCode: body.customHeadAdsCode,
+      customBodyAdsEnabled:
+        typeof body.customBodyAdsEnabled === 'boolean' ? body.customBodyAdsEnabled : undefined,
+      customBodyAdsCode: body.customBodyAdsCode,
     });
     if (!result.ok) {
       res.status(400).json({ error: result.error });
@@ -684,6 +702,10 @@ async function startServer() {
         inPagePushEnabled: flags.inPagePushEnabled,
         vignetteEnabled: flags.vignetteEnabled,
         pushNotificationsEnabled: flags.pushNotificationsEnabled,
+        customHeadAdsEnabled: flags.customHeadAdsEnabled,
+        customHeadAdsCode: flags.customHeadAdsCode,
+        customBodyAdsEnabled: flags.customBodyAdsEnabled,
+        customBodyAdsCode: flags.customBodyAdsCode,
       });
       res
         .status(200)

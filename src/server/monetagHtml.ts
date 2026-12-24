@@ -57,28 +57,56 @@ export function injectMonetagScriptsIntoHtml(
     inPagePushEnabled: boolean;
     vignetteEnabled: boolean;
     pushNotificationsEnabled?: boolean;
+    customHeadAdsEnabled?: boolean;
+    customHeadAdsCode?: string;
+    customBodyAdsEnabled?: boolean;
+    customBodyAdsCode?: string;
   }
 ): string {
   if (!shouldInjectMonetagOnPath(opts.pathname)) {
     return html;
   }
 
-  const snippets = buildMonetagHeadSnippets({
+  let out = html;
+
+  const headParts: string[] = [];
+  const monetagSnippets = buildMonetagHeadSnippets({
     inPagePushEnabled: opts.inPagePushEnabled,
     vignetteEnabled: opts.vignetteEnabled,
     pushNotificationsEnabled: opts.pushNotificationsEnabled,
   });
-  if (!snippets) {
-    return html;
+  if (monetagSnippets) {
+    headParts.push(monetagSnippets);
+  }
+  const customHead =
+    opts.customHeadAdsEnabled && typeof opts.customHeadAdsCode === 'string'
+      ? opts.customHeadAdsCode.trim()
+      : '';
+  if (customHead) {
+    headParts.push(`<!-- Custom Head Ads -->\n    ${customHead}\n    <!-- /Custom Head Ads -->`);
   }
 
-  const headOpenMatch = html.match(/<head\b[^>]*>/i);
-  if (!headOpenMatch || headOpenMatch.index === undefined) {
-    return html;
+  if (headParts.length > 0) {
+    const headOpenMatch = out.match(/<head\b[^>]*>/i);
+    if (headOpenMatch && headOpenMatch.index !== undefined) {
+      const insertPos = headOpenMatch.index + headOpenMatch[0].length;
+      out = `${out.slice(0, insertPos)}\n    ${headParts.join('\n    ')}${out.slice(insertPos)}`;
+    }
   }
 
-  const insertPos = headOpenMatch.index + headOpenMatch[0].length;
-  return `${html.slice(0, insertPos)}\n    ${snippets}${html.slice(insertPos)}`;
+  const customBody =
+    opts.customBodyAdsEnabled && typeof opts.customBodyAdsCode === 'string'
+      ? opts.customBodyAdsCode.trim()
+      : '';
+  if (customBody) {
+    const bodyCloseMatch = out.match(/<\/body>/i);
+    if (bodyCloseMatch && bodyCloseMatch.index !== undefined) {
+      const insertPos = bodyCloseMatch.index;
+      out = `${out.slice(0, insertPos)}\n    <!-- Custom Body Ads -->\n    ${customBody}\n    <!-- /Custom Body Ads -->\n  ${out.slice(insertPos)}`;
+    }
+  }
+
+  return out;
 }
 
 export function buildUnifiedServiceWorkerJs(

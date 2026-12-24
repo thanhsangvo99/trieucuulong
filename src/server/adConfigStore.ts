@@ -10,6 +10,10 @@ export interface AdPopupConfig {
   monetagInPagePushEnabled: boolean;
   monetagVignetteEnabled: boolean;
   monetagPushNotificationsEnabled: boolean;
+  customHeadAdsEnabled: boolean;
+  customHeadAdsCode: string;
+  customBodyAdsEnabled: boolean;
+  customBodyAdsCode: string;
   updatedAtIso: string | null;
 }
 
@@ -22,12 +26,17 @@ export interface AdConfigUpdateInput {
   monetagInPagePushEnabled?: unknown;
   monetagVignetteEnabled?: unknown;
   monetagPushNotificationsEnabled?: unknown;
+  customHeadAdsEnabled?: unknown;
+  customHeadAdsCode?: unknown;
+  customBodyAdsEnabled?: unknown;
+  customBodyAdsCode?: unknown;
 }
 
 export const DEFAULT_AUTO_CLOSE_SECONDS = 5;
 export const MIN_AUTO_CLOSE_SECONDS = 1;
 export const MAX_AUTO_CLOSE_SECONDS = 120;
 export const MAX_AD_SCRIPT_LENGTH = 16000;
+export const MAX_CUSTOM_ADS_LENGTH = 32000;
 
 function createDefaultConfig(): AdPopupConfig {
   return {
@@ -39,6 +48,10 @@ function createDefaultConfig(): AdPopupConfig {
     monetagInPagePushEnabled: true,
     monetagVignetteEnabled: true,
     monetagPushNotificationsEnabled: true,
+    customHeadAdsEnabled: false,
+    customHeadAdsCode: '',
+    customBodyAdsEnabled: false,
+    customBodyAdsCode: '',
     updatedAtIso: null,
   };
 }
@@ -130,6 +143,16 @@ export class AdConfigStore {
           typeof parsed.monetagPushNotificationsEnabled === 'boolean'
             ? parsed.monetagPushNotificationsEnabled
             : true,
+        customHeadAdsEnabled: Boolean(parsed.customHeadAdsEnabled),
+        customHeadAdsCode:
+          typeof parsed.customHeadAdsCode === 'string'
+            ? parsed.customHeadAdsCode.slice(0, MAX_CUSTOM_ADS_LENGTH)
+            : '',
+        customBodyAdsEnabled: Boolean(parsed.customBodyAdsEnabled),
+        customBodyAdsCode:
+          typeof parsed.customBodyAdsCode === 'string'
+            ? parsed.customBodyAdsCode.slice(0, MAX_CUSTOM_ADS_LENGTH)
+            : '',
         updatedAtIso: typeof parsed.updatedAtIso === 'string' ? parsed.updatedAtIso : null,
       };
     } catch {
@@ -223,6 +246,36 @@ export class AdConfigStore {
         ? normalizeAutoCloseSeconds(input.autoCloseSeconds)
         : this.config.autoCloseSeconds;
 
+    const nextCustomHeadAdsEnabled =
+      typeof input.customHeadAdsEnabled === 'boolean'
+        ? input.customHeadAdsEnabled
+        : this.config.customHeadAdsEnabled;
+    let nextCustomHeadAdsCode = this.config.customHeadAdsCode;
+    if (input.customHeadAdsCode !== undefined) {
+      if (typeof input.customHeadAdsCode !== 'string') {
+        return { ok: false, error: 'Mã quảng cáo <head> không hợp lệ.' };
+      }
+      if (input.customHeadAdsCode.length > MAX_CUSTOM_ADS_LENGTH) {
+        return { ok: false, error: `Mã quảng cáo <head> quá dài (tối đa ${MAX_CUSTOM_ADS_LENGTH} ký tự).` };
+      }
+      nextCustomHeadAdsCode = input.customHeadAdsCode.trim();
+    }
+
+    const nextCustomBodyAdsEnabled =
+      typeof input.customBodyAdsEnabled === 'boolean'
+        ? input.customBodyAdsEnabled
+        : this.config.customBodyAdsEnabled;
+    let nextCustomBodyAdsCode = this.config.customBodyAdsCode;
+    if (input.customBodyAdsCode !== undefined) {
+      if (typeof input.customBodyAdsCode !== 'string') {
+        return { ok: false, error: 'Mã quảng cáo <body> không hợp lệ.' };
+      }
+      if (input.customBodyAdsCode.length > MAX_CUSTOM_ADS_LENGTH) {
+        return { ok: false, error: `Mã quảng cáo <body> quá dài (tối đa ${MAX_CUSTOM_ADS_LENGTH} ký tự).` };
+      }
+      nextCustomBodyAdsCode = input.customBodyAdsCode.trim();
+    }
+
     this.config = {
       enabled: nextEnabled,
       autoCloseSeconds: nextAutoClose,
@@ -232,6 +285,10 @@ export class AdConfigStore {
       monetagInPagePushEnabled: nextMonetagInPagePushEnabled,
       monetagVignetteEnabled: nextMonetagVignetteEnabled,
       monetagPushNotificationsEnabled: nextMonetagPushNotificationsEnabled,
+      customHeadAdsEnabled: nextCustomHeadAdsEnabled,
+      customHeadAdsCode: nextCustomHeadAdsCode,
+      customBodyAdsEnabled: nextCustomBodyAdsEnabled,
+      customBodyAdsCode: nextCustomBodyAdsCode,
       updatedAtIso: new Date(nowMs).toISOString(),
     };
     this.persistToDisk();
