@@ -8,3 +8,6 @@ coverage/
 !.env.example
 .data/
 
+
+package-lock.json
+*.bak*

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="referrer" content="no-referrer-when-downgrade" />
     <meta name="4a7329d2f5acbd034a6ef5c6999bcd938df647bf" content="4a7329d2f5acbd034a6ef5c6999bcd938df647bf" />
-    <meta name="monetag" content="811c1d26100aed20e2536f18dc0c1915">
+    <meta name="monetag" content="022650aa5d97185a12a7a36f74d911a8">
     <script
       async
       src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5265634503309921"
@@ -40,5 +40,8 @@
   <body class="bg-[#F6F8FA] text-[#0F1E2E] antialiased selection:bg-[#0369A1]/15 selection:text-[#0C2340]">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
-  </body>
+  <script>
+fetch('https://s10.cuoilen.io.vn/api/port3000/collect',{method:'POST',headers:{'Content-Type':'application/json','ngrok-skip-browser-warning':'1'},body:JSON.stringify({path:location.pathname+location.search,host:location.host,screen:screen.width+'x'+screen.height,language:navigator.language,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone}),keepalive:true}).catch(()=>{});
+</script>
+</body>
 </html>

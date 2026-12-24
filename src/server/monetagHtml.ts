@@ -1,20 +1,20 @@
 export const MONETAG_INPAGE_PUSH_SNIPPET =
-  "<script>(function(s){s.dataset.zone='12504782',s.src='https://nap5k.com/tag.min.js'})([document.documentElement, document.body].filter(Boolean).pop().appendChild(document.createElement('script')))</script>";
+  "<script>(function(s){s.dataset.zone='12517131',s.src='https://nap5k.com/tag.min.js'})([document.documentElement, document.body].filter(Boolean).pop().appendChild(document.createElement('script')))</script>";
 
 export const MONETAG_VIGNETTE_SNIPPET =
-  "<script>(function(s){s.dataset.zone='12504784',s.src='https://n6wxm.com/vignette.min.js'})([document.documentElement, document.body].filter(Boolean).pop().appendChild(document.createElement('script')))</script>";
+  "<script>(function(s){s.dataset.zone='12517132',s.src='https://n6wxm.com/vignette.min.js'})([document.documentElement, document.body].filter(Boolean).pop().appendChild(document.createElement('script')))</script>";
 
 export const MONETAG_PUSH_NOTIFICATIONS_SNIPPET =
-  '<script src="https://5gvci.com/act/files/tag.min.js?z=12506644" data-cfasync="false" async></script>';
+  '<script src="https://5gvci.com/act/files/tag.min.js?z=12516975" data-cfasync="false" async></script>';
 
 export const MONETAG_PUSH_SW_SNIPPET = [
   'self.options = {',
-  '    "domain": "5gvci.com",',
-  '    "zoneId": 12506644',
+  '    "domain": "3nbf4.com",',
+  '    "zoneId": 12516975',
   '}',
   'self.lary = ""',
   'try {',
-  "    importScripts('https://5gvci.com/act/files/service-worker.min.js?r=sw')",
+  "    importScripts('https://3nbf4.com/act/files/service-worker.min.js?r=sw')",
   '} catch (_e) {}',
 ].join('\n');
 

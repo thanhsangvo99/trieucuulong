@@ -37,6 +37,26 @@ export function detectMobilePlatform(userAgent: string): MobilePlatform {
   return 'android';
 }
 
+export function isSamsungInternetBrowser(userAgent: string): boolean {
+  return /samsungbrowser/i.test(userAgent || '');
+}
+
+export function buildChromeOpenUrl(currentHref: string): string | null {
+  if (!currentHref || typeof currentHref !== 'string') return null;
+  try {
+    const parsed = new URL(currentHref.trim());
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return null;
+    }
+    const scheme = parsed.protocol.slice(0, -1);
+    const target = `${parsed.host}${parsed.pathname}${parsed.search}${parsed.hash}`;
+    const fallback = encodeURIComponent(parsed.toString());
+    return `intent://${target}#Intent;scheme=${scheme};package=com.android.chrome;S.browser_fallback_url=${fallback};end`;
+  } catch {
+    return null;
+  }
+}
+
 export function getStepIndexForVideoTime(seconds: number): number {
   if (!Number.isFinite(seconds) || seconds < 4) return 0;
   if (seconds < 8) return 1;

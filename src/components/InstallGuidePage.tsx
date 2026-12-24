@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   CheckCircle2,
   Download,
+  ExternalLink,
   Info,
   Maximize2,
   Play,
@@ -11,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  buildChromeOpenUrl,
   getStepIndexForVideoTime,
   INSTALL_GUIDES,
   type InstallStepGuide,
@@ -22,6 +25,7 @@ interface InstallGuidePageProps {
   detectedPlatform: MobilePlatform;
   isInstallable: boolean;
   isInstalled: boolean;
+  isSamsungBrowser?: boolean;
   onTriggerNativeInstall: () => Promise<boolean>;
 }
 
@@ -30,6 +34,7 @@ export const InstallGuidePage: React.FC<InstallGuidePageProps> = ({
   detectedPlatform,
   isInstallable,
   isInstalled,
+  isSamsungBrowser = false,
   onTriggerNativeInstall,
 }) => {
   const [selectedPlatform, setSelectedPlatform] = useState<MobilePlatform>(detectedPlatform);
@@ -42,6 +47,9 @@ export const InstallGuidePage: React.FC<InstallGuidePageProps> = ({
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const guide = INSTALL_GUIDES[selectedPlatform];
+  const chromeIntentUrl =
+    typeof window !== 'undefined' ? buildChromeOpenUrl(window.location.href) : null;
+  const showSamsungNotice = isSamsungBrowser && selectedPlatform === 'android' && !isInstalled;
 
   useEffect(() => {
     setSelectedPlatform(detectedPlatform);
@@ -260,6 +268,59 @@ export const InstallGuidePage: React.FC<InstallGuidePageProps> = ({
             </div>
           </div>
 
+          {showSamsungNotice && (
+            <div
+              role="region"
+              aria-label="Lưu ý riêng cho Trình duyệt Samsung"
+              data-testid="samsung-browser-install-notice"
+              className="rounded-xl border border-amber-300 bg-amber-50/90 p-4 sm:p-5 space-y-3 text-xs sm:text-sm text-[#0F1E2E]"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle
+                  className="w-5 h-5 text-amber-700 shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
+                <div className="space-y-1.5 min-w-0 flex-1">
+                  <div className="font-bold text-amber-950">
+                    Bạn đang dùng Trình duyệt Samsung — Khuyên cài qua Google Chrome
+                  </div>
+                  <p className="text-amber-900 leading-relaxed">
+                    Nút cài nhanh trên Trình duyệt Samsung tự đóng gói WebAPK cũ khiến{' '}
+                    <strong>Google Play Protect</strong> báo nhầm{' '}
+                    <em>&ldquo;ứng dụng được xây dựng cho phiên bản Android cũ&rdquo;</em> (trang web
+                    hoàn toàn an toàn, không dùng tệp APK). Để cài mượt không bị chặn, hãy chọn 1
+                    trong 2 cách:
+                  </p>
+                  <ul className="space-y-1 text-amber-950 list-disc pl-5 leading-relaxed">
+                    <li>
+                      <strong>Cách 1 (Khuyên dùng):</strong> Mở trang này bằng{' '}
+                      <strong>Google Chrome</strong> rồi nhấn nút <em>Cài đặt nhanh 1 chạm</em>.
+                    </li>
+                    <li>
+                      <strong>Cách 2 (Ngay trên Samsung):</strong> Chạm menu{' '}
+                      <strong>≡ (3 gạch góc dưới phải)</strong> → chọn{' '}
+                      <strong>Thêm trang vào</strong> → <strong>Màn hình chờ</strong> (hoặc nếu
+                      lỡ hiện cảnh báo, chạm <em>Chi tiết khác → Vẫn cài đặt</em>).
+                    </li>
+                  </ul>
+                </div>
+              </div>
+
+              {chromeIntentUrl && (
+                <div className="sm:pl-7 flex flex-wrap items-center gap-2.5">
+                  <a
+                    href={chromeIntentUrl}
+                    data-testid="open-in-chrome-link"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-[#0369A1] hover:bg-[#0C2340] rounded-xl transition-colors whitespace-nowrap"
+                  >
+                    <ExternalLink className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>Mở bằng Google Chrome</span>
+                  </a>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="flex items-start gap-2.5 text-xs sm:text-sm text-[#0C2340] bg-[#F0F9FF] border border-[#BAE6FD] rounded-xl px-4 py-3">
             <Info className="w-4 h-4 text-[#0369A1] shrink-0 mt-0.5" aria-hidden="true" />
             <p className="leading-relaxed">{guide.importantNote}</p>
@@ -440,13 +501,22 @@ export const InstallGuidePage: React.FC<InstallGuidePageProps> = ({
             Câu hỏi thường gặp khi cài đặt
           </h2>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5 pt-1 text-xs sm:text-sm">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-1 text-xs sm:text-sm">
             <div className="space-y-1.5">
               <h3 className="font-semibold text-[#0C2340]">
                 Cài đặt có tốn bộ nhớ điện thoại không?
               </h3>
               <p className="text-slate-600 leading-relaxed">
                 Gần như không đáng kể (dưới 2 MB). Ứng dụng chạy theo chuẩn Web App hiện đại nên mở cực nhanh và luôn tự cập nhật lịch thủy triều mới nhất.
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <h3 className="font-semibold text-[#0C2340]">
+                Tại sao máy Samsung lại hiện cảnh báo Google Play Protect?
+              </h3>
+              <p className="text-slate-600 leading-relaxed">
+                Do Trình duyệt Samsung tự đóng gói lối tắt WebAPK theo chuẩn cũ nên Play Protect cảnh báo nhầm. Hãy mở trang bằng <strong>Google Chrome</strong> để cài sạch hoàn toàn, hoặc trong Samsung bấm <strong>≡ → Thêm trang vào → Màn hình chờ</strong>.
               </p>
             </div>
 

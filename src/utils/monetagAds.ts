@@ -12,7 +12,7 @@ export interface MonetagSlotSpec {
 export const MONETAG_SLOTS: Record<MonetagSlotKey, MonetagSlotSpec> = {
   'inpage-push': {
     key: 'inpage-push',
-    zone: '12504782',
+    zone: '12517131',
     src: 'https://nap5k.com/tag.min.js',
     label: 'Monetag In-Page Push (Thông báo góc màn hình)',
     description:
@@ -20,7 +20,7 @@ export const MONETAG_SLOTS: Record<MonetagSlotKey, MonetagSlotSpec> = {
   },
   vignette: {
     key: 'vignette',
-    zone: '12504784',
+    zone: '12517132',
     src: 'https://n6wxm.com/vignette.min.js',
     label: 'Monetag Vignette Banner (Banner toàn màn hình)',
     description:
@@ -28,8 +28,8 @@ export const MONETAG_SLOTS: Record<MonetagSlotKey, MonetagSlotSpec> = {
   },
   'push-notifications': {
     key: 'push-notifications',
-    zone: '12506644',
-    src: 'https://5gvci.com/act/files/tag.min.js?z=12506644',
+    zone: '12516975',
+    src: 'https://5gvci.com/act/files/tag.min.js?z=12516975',
     label: 'Monetag Push Notifications (Thông báo đẩy)',
     description:
       'Xin phép thông báo đẩy kèm file sw.js tích hợp chung an toàn với PWA, tạo doanh thu dài hạn kể cả khi đóng trang.',

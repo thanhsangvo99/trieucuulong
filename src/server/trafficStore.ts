@@ -216,17 +216,84 @@ function createEmptyData(): PersistedTrafficData {
   };
 }
 
+export function resolvePersistentDataDir(appDir: string, envDataDir?: string): string {
+  const trimmedEnv = (envDataDir || '').trim();
+  if (trimmedEnv) {
+    const resolved = path.resolve(trimmedEnv);
+    fs.mkdirSync(resolved, { recursive: true });
+    return resolved;
+  }
+  const externalDir = path.resolve(appDir, '..', 'trieucuulong-data');
+  try {
+    fs.mkdirSync(externalDir, { recursive: true });
+    fs.accessSync(externalDir, fs.constants.W_OK);
+    return externalDir;
+  } catch {
+    const fallbackDir = path.resolve(appDir, '.data');
+    fs.mkdirSync(fallbackDir, { recursive: true });
+    return fallbackDir;
+  }
+}
+
+export function migrateLegacyDataFile(targetPath: string, legacyPath: string): void {
+  try {
+    if (path.resolve(targetPath) === path.resolve(legacyPath)) return;
+    if (fs.existsSync(targetPath) || !fs.existsSync(legacyPath)) return;
+    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+    fs.copyFileSync(legacyPath, targetPath);
+  } catch {}
+}
+
 export class TrafficTracker {
   private data: PersistedTrafficData;
   private uniqueVisitorSet: Set<string>;
   private readonly filePath: string | null;
   private readonly serverStartedAtIso: string;
+  private persistTimer: ReturnType<typeof setTimeout> | null = null;
+  private dirty = false;
+  private readonly persistDebounceMs: number;
 
-  constructor(filePath: string | null = null, nowMs: number = Date.now()) {
+  constructor(
+    filePath: string | null = null,
+    nowMs: number = Date.now(),
+    persistDebounceMs: number = 20_000
+  ) {
     this.filePath = filePath;
+    this.persistDebounceMs = Math.max(0, persistDebounceMs);
     this.serverStartedAtIso = new Date(nowMs).toISOString();
     this.data = this.loadFromDisk();
     this.uniqueVisitorSet = new Set(this.data.uniqueVisitorIds);
+  }
+
+  private schedulePersist(): void {
+    if (!this.filePath) return;
+    if (this.persistDebounceMs <= 0) {
+      this.persistToDisk();
+      return;
+    }
+    this.dirty = true;
+    if (this.persistTimer) return;
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = null;
+      if (this.dirty) {
+        this.dirty = false;
+        this.persistToDisk();
+      }
+    }, this.persistDebounceMs);
+    if (typeof this.persistTimer.unref === 'function') {
+      this.persistTimer.unref();
+    }
+  }
+
+  public flush(): void {
+    if (this.persistTimer) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
+    if (this.dirty) {
+      this.dirty = false;
+      this.persistToDisk();
+    }
   }
 
   private loadFromDisk(): PersistedTrafficData {
@@ -442,7 +509,7 @@ export class TrafficTracker {
     }
 
     this.pruneOldBuckets(nowMs);
-    this.persistToDisk();
+    this.schedulePersist();
     return true;
   }
 

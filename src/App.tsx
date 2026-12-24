@@ -42,7 +42,6 @@ import { usePWAInstall } from './hooks/usePWAInstall';
 import { isInstallGuidePath } from './utils/installGuide';
 import {
   fetchAdSettingsFromFirestore,
-  recordVisitToFirestore,
 } from './utils/firestoreService';
 
 type AppTab = 'daily' | 'monthly' | 'map' | 'compare';
@@ -177,14 +176,6 @@ export default function App() {
         eventType: 'pageview',
       }),
     })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((payload: { recorded?: Parameters<typeof recordVisitToFirestore>[0] } | null) => {
-        if (payload?.recorded) {
-          void recordVisitToFirestore(payload.recorded).catch(() => {
-            // Firestore write errors are already logged via handleFirestoreError
-          });
-        }
-      })
       .catch(() => {
         // ignore offline telemetry failures
       });
@@ -331,14 +322,6 @@ export default function App() {
         eventType: 'station_view',
       }),
     })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((payload: { recorded?: Parameters<typeof recordVisitToFirestore>[0] } | null) => {
-        if (payload?.recorded) {
-          void recordVisitToFirestore(payload.recorded).catch(() => {
-            // Firestore write errors are already logged via handleFirestoreError
-          });
-        }
-      })
       .catch(() => {
         // ignore offline telemetry failures
       });
@@ -485,6 +468,7 @@ export default function App() {
         detectedPlatform={pwaInstall.platform}
         isInstallable={pwaInstall.isInstallable}
         isInstalled={pwaInstall.isInstalled}
+        isSamsungBrowser={pwaInstall.isSamsungBrowser}
         onTriggerNativeInstall={pwaInstall.install}
       />
     );

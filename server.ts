@@ -20,11 +20,14 @@ import type {
 import {
   TrafficTracker,
   detectDeviceType,
+  migrateLegacyDataFile,
   normalizeIpAddress,
+  resolvePersistentDataDir,
   sanitizeReferrerHost,
 } from './src/server/trafficStore.ts';
 import { AdminAuthManager } from './src/server/adminAuth.ts';
 import { AdConfigStore } from './src/server/adConfigStore.ts';
+import { HotUpdateManager } from './src/server/hotUpdater.ts';
 import {
   buildUnifiedServiceWorkerJs,
   injectMonetagScriptsIntoHtml,
@@ -35,8 +38,11 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const TRAFFIC_DATA_PATH = path.resolve(__dirname, '.data', 'traffic-stats.json');
-const AD_CONFIG_DATA_PATH = path.resolve(__dirname, '.data', 'ad-config.json');
+const PERSISTENT_DATA_DIR = resolvePersistentDataDir(__dirname, process.env.DATA_DIR);
+const TRAFFIC_DATA_PATH = path.join(PERSISTENT_DATA_DIR, 'traffic-stats.json');
+const AD_CONFIG_DATA_PATH = path.join(PERSISTENT_DATA_DIR, 'ad-config.json');
+migrateLegacyDataFile(TRAFFIC_DATA_PATH, path.resolve(__dirname, '.data', 'traffic-stats.json'));
+migrateLegacyDataFile(AD_CONFIG_DATA_PATH, path.resolve(__dirname, '.data', 'ad-config.json'));
 const trafficTracker = new TrafficTracker(TRAFFIC_DATA_PATH);
 const adminAuth = new AdminAuthManager();
 const adConfigStore = new AdConfigStore(AD_CONFIG_DATA_PATH);
@@ -308,7 +314,7 @@ async function startServer() {
   app.use(express.json({ limit: '32kb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.status(200).json({ ok: true });
+    res.setHeader('Cache-Control', 'no-store'); res.status(200).json({ ok: true, pid: process.pid, uptimeSec: Math.floor(process.uptime()) });
   });
 
   // API: Public read-only ad config (popup + fixed banner + Monetag) for main page
@@ -330,6 +336,8 @@ async function startServer() {
 
   // Extract client IP safely behind Cloud Run / reverse proxy
   const extractClientIp = (req: express.Request): string => {
+    const cfIp = req.headers['cf-connecting-ip'];
+    if (typeof cfIp === 'string' && cfIp.trim()) return cfIp;
     const xff = req.headers['x-forwarded-for'];
     if (typeof xff === 'string' && xff.trim()) {
       return xff;
@@ -412,6 +420,52 @@ async function startServer() {
     res.setHeader('Cache-Control', 'no-store');
     adminAuth.revokeBearerHeader(req.headers.authorization);
     res.status(200).json({ ok: true });
+  });
+
+  let reloadBuiltIndexHtml: (() => void) | null = null;
+  const triggerGracefulRestart = () => {
+    trafficTracker.flush();
+    httpServer.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 2000).unref();
+    console.log('[trieucuulong] Khởi động lại server sau Hot-Update...');
+  };
+  const hotUpdater = new HotUpdateManager({
+    appDir: __dirname,
+    onFrontendRebuilt: () => {
+      reloadBuiltIndexHtml?.();
+    },
+    onRequestRestart: triggerGracefulRestart,
+  });
+
+  app.get('/api/admin/update/status', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const session = adminAuth.validateBearerHeader(req.headers.authorization);
+    if (!session) {
+      res.status(401).json({ error: 'Yêu cầu đăng nhập quản trị.' });
+      return;
+    }
+    const checkRemote = req.query.check === '1' || req.query.check === 'true';
+    const status = await hotUpdater.getStatus(checkRemote);
+    res.status(200).json(status);
+  });
+
+  app.post('/api/admin/update/run', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const session = adminAuth.validateBearerHeader(req.headers.authorization);
+    if (!session) {
+      res.status(401).json({ error: 'Yêu cầu đăng nhập quản trị.' });
+      return;
+    }
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const result = hotUpdater.startUpdate({
+      forceSync: Boolean(body.forceSync),
+      forceRestart: Boolean(body.forceRestart),
+    });
+    if (!result.ok) {
+      res.status(409).json({ error: result.error });
+      return;
+    }
+    res.status(202).json({ ok: true, message: 'Đã bắt đầu Hot-Update từ GitHub.' });
   });
 
   app.get('/api/admin/stats', (req, res) => {
@@ -611,7 +665,14 @@ async function startServer() {
       })
     );
     const builtIndexPath = path.join(distDir, 'index.html');
-    const builtIndexHtml = fs.readFileSync(builtIndexPath, 'utf8');
+    let builtIndexHtml = fs.readFileSync(builtIndexPath, 'utf8');
+    reloadBuiltIndexHtml = () => {
+      try {
+        builtIndexHtml = fs.readFileSync(builtIndexPath, 'utf8');
+      } catch (err) {
+        console.error('Failed to hot-reload dist/index.html:', err);
+      }
+    };
     app.get('*', async (req, res) => {
       if (req.path.startsWith('/api/')) {
         res.status(404).json({ error: 'Not found' });
@@ -640,6 +701,16 @@ async function startServer() {
   httpServer.listen(PORT, HOST, () => {
     console.log(`Server listening on http://${HOST}:${PORT}`);
   });
+
+  const gracefulFlushAndExit = (signal: string) => {
+    trafficTracker.flush();
+    httpServer.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 2000).unref();
+    console.log(`[trieucuulong] Đã lưu thống kê trước khi dừng (${signal})`);
+  };
+  process.once('SIGTERM', () => gracefulFlushAndExit('SIGTERM'));
+  process.once('SIGINT', () => gracefulFlushAndExit('SIGINT'));
+  process.on('beforeExit', () => trafficTracker.flush());
 }
 
 startServer().catch((err) => {

@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Lock, LogOut, RefreshCw, Search } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, CloudDownload, GitBranch, Loader2, Lock, LogOut, RefreshCw, RotateCw, Search, Terminal } from 'lucide-react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import type { DeviceType, TrafficSummaryResponse } from '../server/trafficStore';
 import type { AdPopupConfig } from '../server/adConfigStore';
+import type { HotUpdatePhase, HotUpdateStatusResponse } from '../server/hotUpdater';
 import {
   ADMIN_BOOTSTRAP_EMAIL,
   auth,
@@ -10,7 +11,6 @@ import {
   signOutFirebase,
 } from '../firebase';
 import {
-  fetchAdminTrafficSummaryFromFirestore,
   fetchAdSettingsFromFirestore,
   saveAdSettingsToFirestore,
 } from '../utils/firestoreService';
@@ -76,7 +76,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToMain }) 
   const [firebaseAuthReady, setFirebaseAuthReady] = useState(false);
   const [cloudConnecting, setCloudConnecting] = useState(false);
   const [cloudNotice, setCloudNotice] = useState<string | null>(null);
-  const [statsSource, setStatsSource] = useState<'cloud' | 'server'>('server');
+
+  // Hot-Update từ GitHub
+  const [updateStatus, setUpdateStatus] = useState<HotUpdateStatusResponse | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [startingUpdate, setStartingUpdate] = useState(false);
+  const [updateForceSync, setUpdateForceSync] = useState(false);
+  const [updateForceRestart, setUpdateForceRestart] = useState(false);
+  const [updateNotice, setUpdateNotice] = useState<string | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  const [showUpdateLogs, setShowUpdateLogs] = useState(false);
+  const [waitingReconnectPid, setWaitingReconnectPid] = useState<number | null>(null);
+  const [updateReadyReload, setUpdateReadyReload] = useState(false);
+
+  const HOT_UPDATE_PHASE_LABELS: Record<HotUpdatePhase, string> = {
+    idle: 'Sẵn sàng',
+    fetching: 'Đang tải thông tin GitHub...',
+    pulling: 'Đang kéo mã nguồn mới...',
+    installing: 'Đang cài đặt thư viện npm...',
+    building: 'Đang build giao diện Vite...',
+    restarting: 'Đang khởi động lại server (~3 giây)...',
+    done: 'Cập nhật hoàn tất',
+    error: 'Có lỗi xảy ra',
+  };
 
   const isCloudAdmin = Boolean(
     firebaseAuthReady &&
@@ -113,12 +135,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToMain }) 
       setLoadingStats(true);
       setStatsError(null);
       try {
-        if (preferCloud) {
-          const cloudSummary = await fetchAdminTrafficSummaryFromFirestore(2000);
-          setStats(cloudSummary);
-          setStatsSource('cloud');
-          return;
-        }
         const res = await fetch('/api/admin/stats', {
           headers: {
             Authorization: `Bearer ${authToken}`,
@@ -135,7 +151,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToMain }) 
         }
         const data = (await res.json()) as TrafficSummaryResponse;
         setStats(data);
-        setStatsSource('server');
       } catch {
         setStatsError('Không thể tải dữ liệu truy cập lúc này. Vui lòng thử lại.');
       } finally {
@@ -144,6 +159,118 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToMain }) 
     },
     [isCloudAdmin]
   );
+
+  const fetchUpdateStatus = useCallback(
+    async (authToken: string, checkRemote: boolean = false) => {
+      if (checkRemote) {
+        setCheckingUpdate(true);
+        setUpdateError(null);
+      }
+      try {
+        const res = await fetch(
+          `/api/admin/update/status${checkRemote ? '?check=1' : ''}`,
+          {
+            headers: { Authorization: `Bearer ${authToken}` },
+          }
+        );
+        if (res.status === 401) return;
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = (await res.json()) as HotUpdateStatusResponse;
+        setUpdateStatus(data);
+        if (data.phase === 'restarting' && !waitingReconnectPid) {
+          setWaitingReconnectPid(data.serverPid);
+        }
+        if (data.phase === 'done' && data.lastUpdatedSha) {
+          setUpdateReadyReload(true);
+          setUpdateNotice(`Hot-Update hoàn tất lên bản ${data.lastUpdatedSha}.`);
+        }
+        if (data.phase === 'error' && data.error) {
+          setUpdateError(data.error);
+        }
+      } catch (err) {
+        if (checkRemote) {
+          setUpdateError(err instanceof Error ? err.message : 'Không thể kiểm tra GitHub.');
+        }
+      } finally {
+        if (checkRemote) setCheckingUpdate(false);
+      }
+    },
+    [waitingReconnectPid]
+  );
+
+  const handleRunHotUpdate = useCallback(async () => {
+    if (!token || startingUpdate || updateStatus?.updating) return;
+    setStartingUpdate(true);
+    setUpdateError(null);
+    setUpdateNotice(null);
+    setUpdateReadyReload(false);
+    setShowUpdateLogs(true);
+    try {
+      const res = await fetch('/api/admin/update/run', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          forceSync: updateForceSync,
+          forceRestart: updateForceRestart,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      setUpdateNotice('Đang chạy Hot-Update từ GitHub...');
+      await fetchUpdateStatus(token, false);
+    } catch (err) {
+      setUpdateError(err instanceof Error ? err.message : 'Không thể bắt đầu Hot-Update.');
+    } finally {
+      setStartingUpdate(false);
+    }
+  }, [token, startingUpdate, updateStatus?.updating, updateForceSync, updateForceRestart, fetchUpdateStatus]);
+
+  useEffect(() => {
+    if (token) {
+      void fetchUpdateStatus(token, false);
+    }
+  }, [token, fetchUpdateStatus]);
+
+  // Poll trạng thái mỗi 1.5s trong lúc đang cập nhật
+  useEffect(() => {
+    if (!token || !updateStatus?.updating) return;
+    const id = window.setInterval(() => {
+      void fetchUpdateStatus(token, false);
+    }, 1500);
+    return () => window.clearInterval(id);
+  }, [token, updateStatus?.updating, fetchUpdateStatus]);
+
+  // Chờ server Watchdog khởi động lại sau khi cập nhật backend
+  useEffect(() => {
+    if (!waitingReconnectPid) return;
+    let cancelled = false;
+    const id = window.setInterval(async () => {
+      try {
+        const res = await fetch('/api/health', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = (await res.json()) as { ok?: boolean; pid?: number };
+        if (!cancelled && data.ok && data.pid && data.pid !== waitingReconnectPid) {
+          setWaitingReconnectPid(null);
+          setUpdateReadyReload(true);
+          setUpdateNotice(
+            `Server đã khởi động lại thành công (PID #${data.pid}). Bấm "Tải lại trang" để dùng giao diện mới!`
+          );
+          if (token) void fetchUpdateStatus(token, false);
+        }
+      } catch {
+        // Server đang khởi động lại, tiếp tục chờ
+      }
+    }, 1500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [waitingReconnectPid, token, fetchUpdateStatus]);
 
   const fetchAdConfig = useCallback(
     async (authToken: string, preferCloud: boolean = isCloudAdmin) => {
@@ -473,7 +600,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToMain }) 
     if (!token || !firebaseAuthReady) return;
     void fetchStats(token, isCloudAdmin);
     void fetchAdConfig(token, isCloudAdmin);
-    if (isCloudAdmin) return;
     const timer = window.setInterval(() => {
       void fetchStats(token, false);
     }, 30000);
@@ -732,7 +858,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToMain }) 
             </div>
             <p className="text-xs text-slate-600">
               {isCloudAdmin
-                ? `Nguồn dữ liệu: ${statsSource === 'cloud' ? 'Cloud Firestore' : 'Máy chủ tạm'} · Tài khoản: ${firebaseUser?.email}. Mọi lượt truy cập và mã quảng cáo đều được giữ nguyên khi deploy code mới.`
+                ? `Lưu lượng truy cập đọc trực tiếp từ thư mục ngoài S10 · Tài khoản: ${firebaseUser?.email}. Mọi lượt truy cập và mã quảng cáo đều được giữ nguyên khi deploy code mới.`
                 : `Mọi lượt truy cập trang chính đã được ghi tự động vào Cloud Firestore. Đăng nhập tài khoản Google ${ADMIN_BOOTSTRAP_EMAIL} để đọc toàn bộ lịch sử truy cập và lưu cấu hình quảng cáo vĩnh viễn.`}
             </p>
             {cloudNotice && (
@@ -759,6 +885,197 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToMain }) 
               >
                 {cloudConnecting ? 'Đang kết nối...' : 'Kết nối Google (Cloud)'}
               </button>
+            )}
+          </div>
+        </section>
+
+        {/* GitHub Hot-Update Card */}
+        <section
+          aria-label="Cập nhật nóng mã nguồn từ GitHub"
+          data-testid="admin-hot-update-card"
+          className="bg-white border border-[#DCE4EC] rounded-xl overflow-hidden"
+        >
+          <div className="px-4 sm:px-5 py-3.5 border-b border-[#DCE4EC] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-0.5 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <CloudDownload className="w-4 h-4 text-[#0369A1] shrink-0" aria-hidden="true" />
+                <h2 className="text-sm sm:text-base font-semibold text-[#0C2340]">
+                  Hot-Update mã nguồn từ GitHub
+                </h2>
+                {updateStatus && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono bg-slate-100 text-slate-700 border border-slate-200">
+                    <GitBranch className="w-3 h-3" aria-hidden="true" />
+                    {updateStatus.repo} · {updateStatus.branch}
+                  </span>
+                )}
+                {waitingReconnectPid ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                    Đang chờ server khởi động lại...
+                  </span>
+                ) : updateStatus?.updating ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 text-[#0369A1] border border-sky-200">
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                    {HOT_UPDATE_PHASE_LABELS[updateStatus.phase]}
+                  </span>
+                ) : updateStatus?.hasUpdate ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                    Có bản mới (+{updateStatus.behindCount} commit)
+                  </span>
+                ) : updateStatus ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <CheckCircle2 className="w-3 h-3" />
+                    Đang ở bản mới nhất
+                  </span>
+                ) : null}
+              </div>
+              <p className="text-xs text-slate-500">
+                Kéo code trực tiếp từ GitHub, tự build Vite (có sao lưu tự hoàn tác nếu lỗi) và tự nạp nóng / khởi động lại qua Watchdog.
+              </p>
+            </div>
+
+            <div className="shrink-0 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={!token || checkingUpdate || Boolean(updateStatus?.updating)}
+                onClick={() => token && void fetchUpdateStatus(token, true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0C2340] bg-white hover:bg-slate-50 border border-[#DCE4EC] rounded-lg transition-colors disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
+                <span>{checkingUpdate ? 'Đang kiểm tra...' : 'Kiểm tra GitHub'}</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="admin-hot-update-run-btn"
+                disabled={!token || startingUpdate || Boolean(updateStatus?.updating) || Boolean(waitingReconnectPid)}
+                onClick={() => void handleRunHotUpdate()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#0369A1] hover:bg-[#0C2340] rounded-lg transition-colors disabled:opacity-50"
+              >
+                {startingUpdate || updateStatus?.updating ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <CloudDownload className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {updateStatus?.updating ? 'Đang cập nhật...' : 'Hot-Update ngay'}
+                </span>
+              </button>
+
+              {updateReadyReload && (
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors"
+                >
+                  <RotateCw className="w-3.5 h-3.5" />
+                  <span>Tải lại trang</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="px-4 sm:px-5 py-3.5 space-y-3 text-xs">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="rounded-lg bg-[#F6F8FA] border border-[#E6EDF4] p-3">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  Bản đang chạy trên S10 {updateStatus?.serverPid ? `(PID #${updateStatus.serverPid})` : ''}
+                </div>
+                {updateStatus?.local ? (
+                  <div className="mt-1 space-y-0.5">
+                    <div className="font-mono font-semibold text-[#0C2340]">
+                      {updateStatus.local.shortSha}{' '}
+                      <span className="font-sans font-normal text-slate-700">
+                        — {updateStatus.local.message}
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-1 text-slate-400">Đang đọc thông tin commit...</div>
+                )}
+              </div>
+
+              <div className="rounded-lg bg-[#F6F8FA] border border-[#E6EDF4] p-3">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  Bản mới nhất trên GitHub (origin/{updateStatus?.branch || 'main'})
+                </div>
+                {updateStatus?.remote ? (
+                  <div className="mt-1 space-y-0.5">
+                    <div className="font-mono font-semibold text-[#0369A1]">
+                      {updateStatus.remote.shortSha}{' '}
+                      <span className="font-sans font-normal text-slate-700">
+                        — {updateStatus.remote.message}
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-1 text-slate-400">Bấm "Kiểm tra GitHub" để lấy commit mới nhất</div>
+                )}
+              </div>
+            </div>
+
+            {updateStatus && updateStatus.dirtyFilesCount > 0 && (
+              <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-amber-900 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  Phát hiện <strong>{updateStatus.dirtyFilesCount} tệp</strong> chỉnh sửa cục bộ chưa commit trên S10. Tích chọn <strong>Tự sao lưu cục bộ (git stash) &amp; đồng bộ theo GitHub</strong> bên dưới nếu muốn ghi đè sạch theo bản GitHub.
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
+              <div className="flex flex-wrap items-center gap-4 text-slate-700">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={updateForceSync}
+                    onChange={(e) => setUpdateForceSync(e.target.checked)}
+                    className="rounded border-slate-300 text-[#0369A1] focus:ring-[#0369A1]"
+                  />
+                  <span>Tự sao lưu cục bộ (git stash) &amp; đồng bộ theo GitHub</span>
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={updateForceRestart}
+                    onChange={(e) => setUpdateForceRestart(e.target.checked)}
+                    className="rounded border-slate-300 text-[#0369A1] focus:ring-[#0369A1]"
+                  />
+                  <span>Khởi động lại server sau khi build</span>
+                </label>
+              </div>
+
+              {updateStatus && updateStatus.logs.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowUpdateLogs((v) => !v)}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#0369A1] hover:underline"
+                >
+                  <Terminal className="w-3.5 h-3.5" />
+                  <span>{showUpdateLogs ? 'Ẩn nhật ký' : `Xem nhật ký (${updateStatus.logs.length})`}</span>
+                </button>
+              )}
+            </div>
+
+            {updateNotice && (
+              <div className="rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 px-3 py-2 font-medium">
+                {updateNotice}
+              </div>
+            )}
+
+            {updateError && (
+              <div
+                role="alert"
+                className="rounded-lg bg-rose-50 border border-rose-200 text-[#BE123C] px-3 py-2 whitespace-pre-wrap"
+              >
+                {updateError}
+              </div>
+            )}
+
+            {showUpdateLogs && updateStatus && updateStatus.logs.length > 0 && (
+              <pre className="rounded-lg bg-[#0B1220] text-emerald-300 font-mono text-[11px] leading-relaxed p-3 max-h-52 overflow-y-auto whitespace-pre-wrap">
+                {updateStatus.logs.join('\n')}
+              </pre>
             )}
           </div>
         </section>
@@ -1212,7 +1529,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToMain }) 
                     </strong>
                   </span>
                   <span className="font-mono text-slate-400 truncate">
-                    5gvci.com + /sw.js
+                    5gvci.com + 3nbf4.com/sw.js
                   </span>
                 </div>
               </div>
